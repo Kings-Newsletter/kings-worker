@@ -10,6 +10,7 @@ import { getServerBinding } from './server-config.js';
 import { createWorkerStore } from './store.js';
 import { createSubscriberStore } from './clients/subscribers.js';
 import { createSportsDatabase } from './sports/mongo.js';
+import { createSportsRedeployer } from './sports/redeploy.js';
 import { createSportsScheduler } from './sports/scheduler.js';
 import { runJob as runSportsJob } from './sports/run.js';
 import { createLegisWarmup } from './legis/aquecimento.js';
@@ -20,11 +21,21 @@ const subscriberStore = createSubscriberStore();
 const sportsDatabase = createSportsDatabase();
 const sportsIngestEnabled = process.env.SPORTS_INGEST_ENABLED === 'true';
 const sportsLiveEverySec = Number.parseInt(process.env.SPORTS_LIVE_EVERY_SEC || '', 10);
+// O portal não mostra mais placar ao vivo: a coleta "live" só precisa fechar o
+// resultado dos jogos. Padrão de 15 min (antes 15 s); a variável continua valendo.
+const SPORTS_LIVE_DEFAULT_SEC = 15 * 60;
+const sportsRedeployMinHours = Number.parseFloat(process.env.SPORTS_REDEPLOY_MIN_HOURS || '');
+const sportsRedeployer = createSportsRedeployer({
+  hookUrl: process.env.SPORTS_DEPLOY_HOOK_URL || '',
+  minIntervalMs: (Number.isFinite(sportsRedeployMinHours) && sportsRedeployMinHours > 0 ? sportsRedeployMinHours : 3) * 60 * 60 * 1000,
+  logger
+});
 const sportsScheduler = createSportsScheduler({
   getDb: () => sportsDatabase.getDb(),
   runJob: runSportsJob,
   logger,
-  liveEveryMs: (Number.isSafeInteger(sportsLiveEverySec) && sportsLiveEverySec >= 5 ? sportsLiveEverySec : 15) * 1000
+  afterRun: (db) => sportsRedeployer.check(db),
+  liveEveryMs: (Number.isSafeInteger(sportsLiveEverySec) && sportsLiveEverySec >= 5 ? sportsLiveEverySec : SPORTS_LIVE_DEFAULT_SEC) * 1000
 });
 const legisWarmupEnabled = process.env.LEGIS_WARMUP_ENABLED === 'true';
 const legisWarmup = createLegisWarmup({

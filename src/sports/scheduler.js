@@ -37,6 +37,8 @@ export function createSportsScheduler({
   getDb,
   runJob,
   logger,
+  /** Chamado depois de cada coleta bem-sucedida (ex.: pedir novo build do portal). */
+  afterRun = null,
   liveEveryMs = 15_000,
   dailyCheckMs = 30 * 60 * 1000,
   seasonEveryMs = 2 * 60 * 1000,
@@ -99,6 +101,7 @@ export function createSportsScheduler({
           firstError: errors[0]
         });
       }
+      if (afterRun) await afterRun(db, job, summary);
       return summary;
     } catch (error) {
       state.lastDurationMs = Math.max(0, now() - startedAt);

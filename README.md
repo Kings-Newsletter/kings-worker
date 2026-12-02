@@ -45,13 +45,13 @@ A hospedagem precisa manter o arquivo em disco persistente. Esta configuração 
 
 ## Coleta do King's Sports
 
-Toda a coleta de dados do King's Sports roda neste worker: placar ao vivo, jogos e tabelas, escudos e calendário da temporada. O portal só lê do MongoDB e não executa coleta nem cron na Vercel.
+Toda a coleta de dados do King's Sports roda neste worker: resultados, jogos e tabelas, escudos e calendário da temporada. O portal não lê o MongoDB a cada acesso: no build, ele baixa os dados para dentro do site (`scripts/snapshot.mjs` do kings-sports), e este worker pede um novo build só quando os dados mudam (veja **Novo build do portal**).
 
 A coleta fica em `src/sports/` e grava na coleção `sports` do mesmo banco da newsletter. Cada documento é separado por um campo `type`. A coleta nunca lê nem escreve nas coleções da newsletter.
 
 | Job | Quando roda | O que faz |
 | --- | --- | --- |
-| `live` | A cada `SPORTS_LIVE_EVERY_SEC` (15 s) | Atualiza placar e relógio. Só chama um provedor quando há jogo em andamento ou prestes a começar. |
+| `live` | A cada `SPORTS_LIVE_EVERY_SEC` (padrão 900 s, 15 min) | Fecha o resultado dos jogos que terminaram. Só chama um provedor quando há jogo em andamento ou prestes a começar. O portal não mostra placar ao vivo, então não precisa rodar a cada poucos segundos. |
 | `daily` | Ao iniciar e a cada 30 min, se a última execução tiver mais de 12 h | Jogos de ontem até sete dias à frente, tabelas e estatísticas de todas as ligas, além da Fórmula 1. |
 | `crests` | Logo depois de cada `daily` | Escudos que faltam (TheSportsDB). |
 | `season` | A cada 2 min | Calendário da temporada de cada liga, renovado uma vez por semana. Para em cerca de 45 s e continua na execução seguinte. |
@@ -59,6 +59,17 @@ A coleta fica em `src/sports/` e grava na coleção `sports` do mesmo banco da n
 O `live` tem trava própria e nunca espera os jobs longos. `daily`, `crests` e `season` dividem outra trava, então não rodam ao mesmo tempo. Uma falha no Sports não afeta o agendador da newsletter.
 
 Para ligar, defina `SPORTS_INGEST_ENABLED=true` e `MONGODB_URI`. O estado de cada job aparece na página **Coleta do Sports** do monitor.
+
+### Novo build do portal
+
+Depois de cada coleta, o worker calcula uma impressão digital do que o portal mostra (status e placar dos jogos dos últimos 45 dias e dos próximos 120, e as tabelas). Se ela mudou desde o último build, chama o Deploy Hook da Vercel do projeto `kings-sports`, respeitando um intervalo mínimo entre builds.
+
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `SPORTS_DEPLOY_HOOK_URL` | vazio (desligado) | URL do Deploy Hook (Vercel → kings-sports → Settings → Git → Deploy Hooks). |
+| `SPORTS_REDEPLOY_MIN_HOURS` | `3` | Intervalo mínimo entre dois builds pedidos pelo worker. |
+
+A última impressão digital e a hora do último pedido ficam no documento `kv:snapshot:deploy`.
 
 ### Fontes de dados
 
